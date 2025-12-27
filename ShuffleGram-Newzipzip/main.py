@@ -511,6 +511,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         post = get_post(pid)
         if not post: return
 
+        if action.startswith("reply_comment_"):
+            comment_id = action.replace("reply_comment_", "")
+            context.user_data['commenting_on'] = pid
+            context.user_data['reply_to_comment'] = comment_id
+            await query.message.reply_text("💬 Reply to comment below")
+            return
+
         if action == "like" and pid not in user_data.get('liked', []):
             new_likes = post['likes'] + 1
             update_post(pid, likes=new_likes)
@@ -553,10 +560,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data['reply_to_comment'] = None
             await query.message.reply_text("💬 Comment your message below")
         elif action.startswith("reply_comment_"):
-            comment_id = action.replace("reply_comment_", "")
-            context.user_data['commenting_on'] = pid
-            context.user_data['reply_to_comment'] = comment_id
-            await query.message.reply_text("💬 Reply to comment below")
+            # This block was redundant or misplaced, moved to top of | handler
+            pass
         elif action == "report":
             if is_admin(uid):
                 conn = get_db_connection()
