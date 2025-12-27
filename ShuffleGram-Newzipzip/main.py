@@ -757,9 +757,11 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 Statistics", callback_data="admin_stats")],
         [InlineKeyboardButton("🔧 Settings", callback_data="admin_settings")],
-        [InlineKeyboardButton("📢 Broadcast", callback_data="broadcast_mode")]
+        [InlineKeyboardButton("📢 Broadcast", callback_data="broadcast_mode")],
+        [InlineKeyboardButton("📝 Add Global Caption", callback_data="set_global_caption")],
+        [InlineKeyboardButton("🗑️ Remove Global Caption", callback_data="remove_global_caption")]
     ])
-    await update.effective_message.reply_text("⚙️ Admin Panel", reply_markup=keyboard)
+    await update.effective_message.reply_text("⚙️ **Admin Panel**", reply_markup=keyboard, parse_mode='Markdown')
 
 async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = str(update.effective_user.id)
