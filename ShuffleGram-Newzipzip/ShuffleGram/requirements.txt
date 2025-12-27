@@ -1,0 +1,6 @@
+
+flask
+python-dotenv
+telegram
+telethon
+python-telegram-bot
