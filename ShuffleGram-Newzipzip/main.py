@@ -819,21 +819,39 @@ async def admin_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, xp, xp_today FROM users ORDER BY xp DESC LIMIT 10")
+    # Sort by xp_today to get the users who gained the most XP in the last 24 hours
+    cursor.execute("SELECT id, xp, xp_today FROM users WHERE xp_today > 0 ORDER BY xp_today DESC LIMIT 10")
     rows = cursor.fetchall()
     conn.close()
     
-    text = "📊 **Admin Leaderboard (Top 10):**\n\n"
+    text = "📊 **Admin Leaderboard (Top 10 - Last 24h):**\n\n"
     for i, row in enumerate(rows, 1):
-        user = get_user_data(row['id'])
+        uid = row['id']
         lv = get_level(row['xp'])
-        if user:
-            username = user.get('username', 'Anonymous')
-            alias = user.get('alias')
-            alias_str = f" (@{alias})" if alias else ""
-            text += f"{i}. {username}{alias_str} - {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
-        else:
-            text += f"{i}. User {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
+        
+        # Try to get the real name and username from Telegram if possible
+        try:
+            chat = await context.bot.get_chat(int(uid))
+            name = chat.first_name
+            if chat.last_name:
+                name += f" {chat.last_name}"
+            username = f" (@{chat.username})" if chat.username else ""
+        except:
+            # Fallback to database stored data if Telegram fetch fails
+            user_data = get_user_data(uid)
+            if user_data:
+                name = user_data.get('username', 'Anonymous')
+                alias = user_data.get('alias')
+                username = f" (@{alias})" if alias else ""
+            else:
+                name = "Unknown"
+                username = ""
+        
+        text += f"{i}. {name}{username} - `{uid}` - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
+    
+    if not rows:
+        text += "No XP gained today yet."
+        
     await update.message.reply_text(text, parse_mode='Markdown')
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
