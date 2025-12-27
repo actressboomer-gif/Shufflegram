@@ -766,24 +766,32 @@ async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     help_text = """
-🤖 **ShuffleGram Help**
+🚀 **ShuffleGram v3.0 Help**
 
 **Main Commands:**
-🔁 **Shuffle** - View random posts
-📤 **Upload** - Share a photo
-👤 **Profile** - View your stats
-📌 **Saved** - View saved posts
-🏆 **Leaderboard** - Top users
-❓ **Help** - This message
+🔁 **Shuffle** - Discover random content
+📤 **Upload** - Share your own photos/videos
+👤 **Profile** - Check your XP, Level, and Stats
+📌 **Saved** - View your saved posts
+🏆 **Leaderboard** - See top users (Daily/All-time)
+❓ **Help** - Show this help menu
 
-**How to Comment:**
-1. Click 💬 Comment under a post
-2. Type your message
-3. Post owner gets notified!
-4. They can reply to your comment
-5. You get notified and can reply back!
+**How to earn XP:**
+• Upload content: +5 XP
+• Like/Dislike posts: +2 XP
+• Comment on posts: +1 XP
 
-Earn XP for uploads, likes, and comments! 🌟
+**Interaction Features:**
+• 💬 **Comment**: Tap to start a conversation on any post
+• 📌 **Save**: Keep posts for later in your "Saved" section
+• 🚫 **Report**: Help us keep the community safe
+
+**Rules & Limits:**
+• Hourly upload and shuffle limits apply
+• Verified members get higher limits!
+• Strictly no NSFW or illegal content
+
+Support: @ShuffleGramSupport
 """
     await update.message.reply_text(help_text, parse_mode='Markdown')
 
