@@ -827,8 +827,13 @@ async def admin_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for i, row in enumerate(rows, 1):
         user = get_user_data(row['id'])
         lv = get_level(row['xp'])
-        username = user.get('username', 'Anonymous') if user else 'Anonymous'
-        text += f"{i}. {username} - {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
+        if user:
+            username = user.get('username', 'Anonymous')
+            alias = user.get('alias')
+            alias_str = f" (@{alias})" if alias else ""
+            text += f"{i}. {username}{alias_str} - {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
+        else:
+            text += f"{i}. User {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
     await update.message.reply_text(text, parse_mode='Markdown')
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
