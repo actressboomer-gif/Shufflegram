@@ -293,8 +293,8 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_data = get_user_data(uid)
     if not user_data: return
 
-    if user_data.get('banned'):
-        await update.message.reply_text("🚫 You are banned.")
+    if settings.get("freefall", False) and not is_admin(uid):
+        await update.message.reply_text("🚫 Freefall mode is active. Only admins can upload.")
         return
 
     now = time.time()
@@ -764,34 +764,82 @@ async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if post:
             await update.message.reply_photo(post['file_id'])
 
+async def verify_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    if context.args:
+        target_id = context.args[0]
+        update_user_data(target_id, is_verified=1)
+        await update.message.reply_text(f"✅ User {target_id} has been verified.")
+
+async def unverify_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    if context.args:
+        target_id = context.args[0]
+        update_user_data(target_id, is_verified=0)
+        await update.message.reply_text(f"❌ User {target_id} verification removed.")
+
+async def set_upload_limit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    if context.args:
+        try:
+            limit = int(context.args[0])
+            settings = load_settings()
+            settings['upload_limit'] = limit
+            save_settings(settings)
+            await update.message.reply_text(f"✅ Hourly upload limit set to {limit}.")
+        except ValueError:
+            await update.message.reply_text("❌ Please provide a valid number.")
+
+async def freefall_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    if context.args:
+        mode = context.args[0].lower()
+        settings = load_settings()
+        if mode == "on":
+            settings['freefall'] = True
+            save_settings(settings)
+            await update.message.reply_text("🚀 Freefall mode ON: Only admins can upload.")
+        elif mode == "off":
+            settings['freefall'] = False
+            save_settings(settings)
+            await update.message.reply_text("✅ Freefall mode OFF: Everyone can upload.")
+
+async def admin_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, xp, xp_today FROM users ORDER BY xp DESC LIMIT 10")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    text = "📊 **Admin Leaderboard (Top 10):**\n\n"
+    for i, row in enumerate(rows, 1):
+        user = get_user_data(row['id'])
+        lv = get_level(row['xp'])
+        username = user.get('username', 'Anonymous') if user else 'Anonymous'
+        text += f"{i}. {username} - {row['id']} - {row['xp']} (lv {lv:02d}) - {row['xp_today']} today\n"
+    await update.message.reply_text(text, parse_mode='Markdown')
+
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     help_text = """
 🚀 **ShuffleGram v3.0 Help**
 
 **Main Commands:**
 🔁 **Shuffle** - Discover random content
-📤 **Upload** - Share your own photos/videos
+📤 **Upload** - Share your own photos
 👤 **Profile** - Check your XP, Level, and Stats
 📌 **Saved** - View your saved posts
-🏆 **Leaderboard** - See top users (Daily/All-time)
+🏆 **Leaderboard** - See top users
 ❓ **Help** - Show this help menu
 
-**How to earn XP:**
-• Upload content: +5 XP
-• Like/Dislike posts: +2 XP
-• Comment on posts: +1 XP
-
-**Interaction Features:**
-• 💬 **Comment**: Tap to start a conversation on any post
-• 📌 **Save**: Keep posts for later in your "Saved" section
-• 🚫 **Report**: Help us keep the community safe
-
-**Rules & Limits:**
-• Hourly upload and shuffle limits apply
-• Verified members get higher limits!
-• Strictly no NSFW or illegal content
-
-Support: @ShuffleGramSupport
+**Admin Commands:**
+/verify <id> - Verify a user (unlimited uploads)
+/unverify <id> - Remove verification
+/uploadlimit <num> - Set hourly upload limit
+/freefall <on/off> - Toggle global upload restriction
+/adminlb - Detailed admin leaderboard
+/ban <id> - Ban a user
+/unban <id> - Unban a user
 """
     await update.message.reply_text(help_text, parse_mode='Markdown')
 
@@ -807,7 +855,13 @@ if __name__ == '__main__':
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("ban", ban_user))
     application.add_handler(CommandHandler("unban", unban_user))
+    application.add_handler(CommandHandler("verify", verify_user))
+    application.add_handler(CommandHandler("unverify", unverify_user))
+    application.add_handler(CommandHandler("uploadlimit", set_upload_limit_cmd))
+    application.add_handler(CommandHandler("freefall", freefall_cmd))
+    application.add_handler(CommandHandler("adminlb", admin_leaderboard))
     application.add_handler(CommandHandler("admin", admin_panel))
+    application.add_handler(CommandHandler("help", help_command))
     application.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
     application.add_handler(CallbackQueryHandler(button_handler))
