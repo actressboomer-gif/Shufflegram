@@ -441,10 +441,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text = "📅 **Today's Top 10 Users (XP gained today):**\n\n"
         for i, row in enumerate(rows, 1):
             user = get_user_data(row['id'])
-            username = user.get('username', f'User {row["id"]}') if user else f'User {row["id"]}'
-            alias = user.get('alias') if user else None
-            alias_str = f" ({alias})" if alias else ""
-            text += f"{i}. {username}{alias_str} — +{row['xp_today']} XP today\n"
+            if user:
+                username = user.get('username', 'Anonymous')
+                alias = user.get('alias')
+                alias_str = f" (@{alias})" if alias else ""
+                text += f"{i}. {username}{alias_str} — +{row['xp_today']} XP today\n"
+            else:
+                text += f"{i}. User {row['id']} — +{row['xp_today']} XP today\n"
         await query.edit_message_text(text, parse_mode='Markdown')
         return
     
@@ -459,10 +462,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for i, row in enumerate(rows, 1):
             user = get_user_data(row['id'])
             lv = get_level(row['xp'])
-            username = user.get('username', f'User {row["id"]}') if user else f'User {row["id"]}'
-            alias = user.get('alias') if user else None
-            alias_str = f" (@{alias})" if alias else ""
-            text += f"{i}. {username}{alias_str} — {row['xp']} XP (Lv{lv})\n"
+            if user:
+                username = user.get('username', 'Anonymous')
+                alias = user.get('alias')
+                alias_str = f" (@{alias})" if alias else ""
+                text += f"{i}. {username}{alias_str} — {row['xp']} XP (Lv{lv:02d})\n"
+            else:
+                text += f"{i}. User {row['id']} — {row['xp']} XP (Lv{lv:02d})\n"
         await query.edit_message_text(text, parse_mode='Markdown')
         return
     
@@ -677,9 +683,12 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 settings = load_settings()
                 if settings.get('admin_comment_alerts'):
                     commenter = get_user_data(uid)
-                    comment_user_info = f"User {uid}"
-                    if commenter and commenter.get('username'):
-                        comment_user_info = f"{commenter.get('username')} (@{uid})" if commenter.get('alias') else commenter.get('username')
+                    comment_user_info = "Anonymous"
+                    if commenter:
+                        username = commenter.get('username', 'Anonymous')
+                        alias = commenter.get('alias')
+                        comment_user_info = f"{username} (@{alias})" if alias else username
+                    
                     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
                     try:
                         await context.bot.send_photo(
