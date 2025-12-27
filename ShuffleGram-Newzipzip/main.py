@@ -18,7 +18,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQu
 # ===== ENV SETUP =====
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", 8145864430))
-DB_FILE = "shufflegram.db"
+DB_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "shufflegram.db"))
 
 # ===== FLASK KEEP-ALIVE =====
 app = Flask('')
