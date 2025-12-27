@@ -2,7 +2,7 @@
 
 ## Overview
 
-ShuffleGram is a Telegram bot (v3.0) that enables users to share and discover content through a shuffle/randomization system. The bot supports features including content uploading, XP rewards, referral systems, threaded comments, like/dislike voting, content saving, reporting, and an admin panel. It's designed to work both in private chats and Telegram groups.
+ShuffleGram is a Telegram bot (v3.0 "Threaded Comments Edition") that enables users to share and discover content through a shuffle/randomization system. Users can upload content, earn XP through referrals and activity, shuffle to discover random posts, and engage with content through likes, dislikes, comments, saves, and reports. The bot supports group functionality, multi-admin controls, and content moderation with NSFW filtering.
 
 ## User Preferences
 
@@ -12,60 +12,61 @@ Preferred communication style: Simple, everyday language.
 
 ### Core Technology Stack
 - **Runtime**: Python
-- **Bot Framework**: python-telegram-bot (telegram.ext)
-- **Web Server**: Flask (for keep-alive functionality)
+- **Bot Framework**: python-telegram-bot (telegram.ext) with async support
+- **Web Server**: Flask (keep-alive functionality for hosting platforms)
 - **Data Storage**: SQLite database (shufflegram.db)
 
 ### Application Components
 
 #### 1. Telegram Bot Core
-- Uses `python-telegram-bot` library with Application, CommandHandler, MessageHandler, and CallbackQueryHandler
-- Supports inline keyboards and reply keyboards for user interaction
-- Implements callback queries for interactive button responses
-- Async architecture using Python's asyncio
+- Uses `python-telegram-bot` library with Application pattern
+- Implements CommandHandler, MessageHandler, and CallbackQueryHandler for different interaction types
+- Supports InlineKeyboardMarkup and ReplyKeyboardMarkup for interactive UI
+- Async/await pattern throughout for non-blocking operations
 
 #### 2. Keep-Alive Server
-- Flask web server running on port 8080
-- Runs in a separate daemon thread to prevent blocking the bot
-- Provides a health check endpoint at root path (`/`)
-- Required for hosting platforms that need HTTP endpoints to stay alive
+- Flask web server running on port 8080 in a daemon thread
+- Provides health check endpoint at root path returning "ShuffleGram Running ✅"
+- Prevents hosting platforms from spinning down inactive instances
+- Runs separately from the main bot event loop
 
-#### 3. Data Persistence
-- **Primary**: SQLite database (`shufflegram.db`) with row factory for dict-like access
-- Users table stores user ID and XP points
-- Connection timeout set to 10 seconds for concurrent access handling
+#### 3. Database Layer
+- SQLite database with row factory for dict-like access
+- Connection timeout of 10 seconds to handle concurrent access
+- Users table tracks: id, xp, and other user-related data
+- Additional tables for posts, comments, reports, and referrals
 
-#### 4. Content Management Features
-- **XP System**: Users earn experience points for activity
-- **Upload System**: Content submission with unique tracking
-- **Shuffle**: Random content discovery mechanism
-- **Engagement**: Like/dislike voting and threaded comments
-- **Moderation**: Save, report functionality, and admin panel
+#### 4. Content & Moderation System
+- Upload system with unique post IDs
+- Like/Dislike engagement tracking
+- Threaded comments on posts
+- Save functionality for bookmarking content
+- Report system for flagging inappropriate content
+- NSFW keyword filtering on uploads
+
+### Key Features
+- **XP & Referral System**: Users earn XP through activity and referring others
+- **Shuffle Discovery**: Random content delivery to users
+- **Admin Panel**: Administrative controls for content and user management
+- **Group Support**: Bot operates in both private chats and Telegram groups
 
 ### Environment Configuration
-- `BOT_TOKEN`: Telegram bot API token (required)
+- `BOT_TOKEN`: Telegram Bot API token (required)
 - `ADMIN_ID`: Primary admin user ID (defaults to 8145864430)
-
-### Design Decisions
-
-**SQLite over JSON files**: The main application uses SQLite for better concurrent access handling and data integrity, though legacy code references JSON storage.
-
-**Flask keep-alive pattern**: A minimal Flask server runs alongside the bot to satisfy hosting platforms (like Replit) that require an HTTP endpoint to keep the application running.
-
-**Threaded architecture**: The Flask server runs in a daemon thread, allowing the main thread to handle the Telegram bot's async event loop.
 
 ## External Dependencies
 
 ### Python Packages
-- `python-telegram-bot`: Telegram Bot API wrapper with async support
-- `flask`: Lightweight web framework for keep-alive server
-- `python-dotenv`: Environment variable management
-- `telegram`: Core Telegram library
-- `telethon`: Alternative Telegram client library (may be used for advanced features)
+- **flask**: Web server for keep-alive endpoint
+- **python-telegram-bot**: Telegram Bot API wrapper with async support
+- **python-dotenv**: Environment variable management
+- **telegram**: Core Telegram types and utilities
+- **telethon**: Alternative Telegram client library (may be used for advanced features)
 
 ### External Services
-- **Telegram Bot API**: Primary communication channel for the bot
-- **Telegram Channels**: Bot checks membership for required channel subscriptions
+- **Telegram Bot API**: Primary interface for all bot functionality
+- **Telegram Channels**: Required channel membership verification (e.g., ActressMarvel)
 
-### Database
-- **SQLite**: Local file-based database (`shufflegram.db`) - no external database server required
+### Data Files
+- **shufflegram.db**: SQLite database storing all persistent data (users, posts, comments, reports)
+- Database file stored in same directory as main.py
