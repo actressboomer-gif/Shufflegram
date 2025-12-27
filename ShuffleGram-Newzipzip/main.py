@@ -317,20 +317,44 @@ async def shuffle(update: Update, context: ContextTypes.DEFAULT_TYPE):
     settings = load_settings()
     if not user_data: return
 
+    now = time.time()
     all_posts = get_all_posts()
     shuffled_list = user_data.get('shuffled', [])
     liked_list = user_data.get('liked', [])
     uploads_list = user_data.get('uploads', [])
     
-    available = [p for p in all_posts if p not in shuffled_list and p not in liked_list and p not in uploads_list]
+    # Define "old" as posts older than 24 hours
+    # Since post_id is uid_timestamp, we can't easily filter by time without get_post
+    # But we have all_posts (IDs). Let's pick some random candidates and check them.
     
-    if not available:
-        available = shuffled_list[:20]
-        if not available:
+    # 1. New Posts: Not seen, not liked, not uploaded by user
+    new_available = [p for p in all_posts if p not in shuffled_list and p not in liked_list and p not in uploads_list]
+    
+    # 2. Old Posts: Can be anything older than 24h, INCLUDING user's own old posts
+    # We'll sample from all_posts to find old ones
+    old_available = []
+    sample_size = min(len(all_posts), 50)
+    potential_old = random.sample(all_posts, sample_size)
+    for p_id in potential_old:
+        post = get_post(p_id)
+        if post and (now - post['timestamp']) > 86400: # Older than 24h
+            old_available.append(p_id)
+    
+    # Decision: 80% New, 20% Old (or if no new available, use old)
+    if new_available and (random.random() < 0.8 or not old_available):
+        pid = random.choice(new_available)
+    elif old_available:
+        pid = random.choice(old_available)
+    elif new_available:
+        pid = random.choice(new_available)
+    else:
+        # Emergency fallback to anything
+        if all_posts:
+            pid = random.choice(all_posts)
+        else:
             await update.effective_message.reply_text("📭 No more posts.")
             return
 
-    pid = random.choice(available)
     post = get_post(pid)
     if not post: return
     
@@ -352,7 +376,10 @@ async def shuffle(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.callback_query.message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
     else:
         await update.effective_message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
-    update_user_data(uid, shuffled=(shuffled_list + [pid])[-1000:])
+    
+    # Only track "seen" for new posts to avoid blocking old ones from reappearing
+    if pid not in shuffled_list:
+        update_user_data(uid, shuffled=(shuffled_list + [pid])[-1000:])
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
