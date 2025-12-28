@@ -429,8 +429,29 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer(f"Global Comment Notifications: {status} ✅")
         await admin_panel(update, context)
         return
+
+    if data == "toggle_master_global":
+        if not is_admin(uid): return
+        settings = load_settings()
+        settings['master_global_comments'] = not settings.get('master_global_comments', False)
+        save_settings(settings)
+        status = "ENABLED" if settings['master_global_comments'] else "DISABLED"
+        await query.answer(f"Master Global Comments: {status}")
+        await admin_panel(update, context)
+        return
     
-    await query.answer()
+    if data == "toggle_global_user":
+        settings = load_settings()
+        if not settings.get('master_global_comments', False):
+            await query.answer("❌ This feature is currently disabled by Admin.", show_alert=True)
+            return
+        current_val = user_data.get('comment_notifications', 1)
+        new_val = 0 if current_val else 1
+        update_user_data(uid, comment_notifications=new_val)
+        status = "ON" if new_val else "OFF"
+        await query.answer(f"Global Comments: {status}")
+        await show_profile(update, context, query=query)
+        return
 
     if data.startswith("view_saved|"):
         try:
@@ -636,13 +657,25 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE, query
     
     display_name = user_data.get('username', 'Anonymous')
     
+    # Global Comments status (if enabled by master)
+    settings = load_settings()
+    master_enabled = settings.get('master_global_comments', False)
+    
+    global_comments_line = ""
+    kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
+    
+    if master_enabled:
+        global_notifs_val = user_data.get('comment_notifications', 1)
+        global_notifs = "🔔 ON" if global_notifs_val else "🔕 OFF"
+        global_comments_line = f"💬 Global Comments: {global_notifs}\n"
+        kb.append([InlineKeyboardButton(f"Global Comments: {global_notifs}", callback_data="toggle_global_user")])
+    
     msg = (f"👤 {display_name} (Lv{lv:02d})\n\n"
            f"⭐ XP: {xp}\n"
            f"🏆 Level: {lv}\n"
            f"🛡️ Status: {verified}\n"
+           f"{global_comments_line}"
            f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
-    
-    kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
     
     if query:
         await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
@@ -761,10 +794,13 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
                     except: pass
             
-            # Global Comment Notifications for ADMIN only (to prevent lag)
+            # Global Comment Notifications
             settings = load_settings()
+            master_enabled = settings.get('master_global_comments', False)
+            
+            # Admin notification (if toggle is ON in admin panel)
             if settings.get('admin_comment_alerts'):
-                if uid != ADMIN_ID and post['uploader'] != ADMIN_ID: # Avoid double notif if admin is commenter/owner
+                if uid != ADMIN_ID and post['uploader'] != ADMIN_ID:
                     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
                     try:
                         await context.bot.send_photo(
@@ -772,6 +808,26 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             photo=post['file_id'],
                             caption=f"💬 Global Comment Alert:\n\"{text}\"",
                             reply_markup=keyboard
+                        )
+                    except: pass
+
+            # User notifications (only if Master Toggle is ENABLED)
+            if master_enabled:
+                conn = get_db_connection()
+                cursor = conn.cursor()
+                # Users who have it ON, and are NOT the commenter/owner
+                cursor.execute("SELECT id FROM users WHERE comment_notifications = 1 AND id != ? AND id != ?", (uid, post['uploader']))
+                all_notif_users = cursor.fetchall()
+                conn.close()
+                
+                global_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
+                for user_row in all_notif_users:
+                    try:
+                        await context.bot.send_photo(
+                            chat_id=int(user_row['id']),
+                            photo=post['file_id'],
+                            caption=f"💬 New global comment alert:\n\"{text}\"",
+                            reply_markup=global_keyboard
                         )
                     except: pass
         return
@@ -1011,11 +1067,13 @@ async def get_uploader_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     settings = load_settings()
-    global_notifs = "🔔 ON" if settings.get('admin_comment_alerts') else "🔕 OFF"
+    global_alerts = "🔔 ON" if settings.get('admin_comment_alerts') else "🔕 OFF"
+    master_global = "✅ ENABLED" if settings.get('master_global_comments') else "❌ DISABLED"
     
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 Statistics", callback_data="admin_stats")],
-        [InlineKeyboardButton(f"Global Comments: {global_notifs}", callback_data="toggle_comment_alerts")],
+        [InlineKeyboardButton(f"Admin Alerts: {global_alerts}", callback_data="toggle_comment_alerts")],
+        [InlineKeyboardButton(f"Master Global Notifs: {master_global}", callback_data="toggle_master_global")],
         [InlineKeyboardButton("🔧 Settings", callback_data="admin_settings")],
         [InlineKeyboardButton("📢 Broadcast", callback_data="broadcast_mode")],
         [InlineKeyboardButton("📝 Add Global Caption", callback_data="set_global_caption")],
