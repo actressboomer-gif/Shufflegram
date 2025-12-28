@@ -784,14 +784,27 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def ban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     target_id = None
+    
     if context.args:
         target_id = context.args[0]
     elif update.message.reply_to_message:
-        if update.message.reply_to_message.photo:
-            await update.message.reply_text("Please provide User ID: /ban <userid>")
-            return
-        await update.message.reply_text("Please provide User ID: /ban <userid>")
-        return
+        reply = update.message.reply_to_message
+        # Check if it's a post message from the bot
+        if reply.photo or reply.video:
+            # We need to find the post ID from the caption or track it.
+            # Simplified: Since admins see the post, let's look for uploader via the reply context
+            # However, the bot sent the photo, so we can't get 'uploader' directly from the message object.
+            # We need to rely on the admin providing the ID or we'd need to parse the caption for a hidden ID.
+            # For now, let's assume the admin provides the ID as per existing logic, 
+            # OR we try to find the post in the DB by file_id.
+            file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (file_id,))
+            row = cursor.fetchone()
+            conn.close()
+            if row:
+                target_id = row['uploader']
     
     if target_id:
         update_user_data(target_id, banned=1)
@@ -801,13 +814,117 @@ async def ban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.commit()
         conn.close()
         await update.message.reply_text(f"✅ User {target_id} banned and all posts removed.")
+    else:
+        await update.message.reply_text("❌ Could not identify user. Use: /ban <userid> or reply to their post.")
 
 async def unban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
+    target_id = None
+    
     if context.args:
         target_id = context.args[0]
+    elif update.message.reply_to_message:
+        reply = update.message.reply_to_message
+        if reply.photo or reply.video:
+            file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (file_id,))
+            row = cursor.fetchone()
+            conn.close()
+            if row:
+                target_id = row['uploader']
+    
+    if target_id:
         update_user_data(target_id, banned=0)
         await update.message.reply_text(f"✅ User {target_id} unbanned.")
+    else:
+        await update.message.reply_text("❌ Could not identify user. Use: /unban <userid> or reply to their post.")
+
+async def admin_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    
+    now = time.time()
+    day_ago = now - 86400
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    # 1. Total posts
+    cursor.execute("SELECT COUNT(*) FROM posts")
+    total_posts = cursor.fetchone()[0]
+    
+    # 2. Pics/Videos sent in 24h (Uploads)
+    cursor.execute("SELECT COUNT(*) FROM posts WHERE timestamp > ?", (day_ago,))
+    uploads_24h = cursor.fetchone()[0]
+    
+    # 3. Users who uploaded in 24h
+    cursor.execute("SELECT COUNT(DISTINCT uploader) FROM posts WHERE timestamp > ?", (day_ago,))
+    uploaders_24h = cursor.fetchone()[0]
+    
+    # 4. Total Shuffles today (approx via xp_today/shuffled count)
+    # Since we don't have a shuffle log table, we use xp_today > 0 as a proxy for active users
+    cursor.execute("SELECT COUNT(*) FROM users WHERE xp_today > 0")
+    active_users_today = cursor.fetchone()[0]
+    
+    # 5. Total Users
+    cursor.execute("SELECT COUNT(*) FROM users")
+    total_users = cursor.fetchone()[0]
+    
+    conn.close()
+    
+    stats_text = (
+        "📊 **ShuffleGram Admin Stats (24h)**\n\n"
+        f"📸 **New Posts (24h):** {uploads_24h}\n"
+        f"👥 **Active Uploaders (24h):** {uploaders_24h}\n"
+        f"🔄 **Active Users (24h):** {active_users_today}\n"
+        f"📦 **Total Posts available:** {total_posts}\n"
+        f"👤 **Total Registered Users:** {total_users}\n"
+    )
+    
+    await update.message.reply_text(stats_text, parse_mode='Markdown')
+
+async def get_uploader_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    
+    target_id = None
+    if update.message.reply_to_message:
+        reply = update.message.reply_to_message
+        if reply.photo or reply.video:
+            file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (file_id,))
+            row = cursor.fetchone()
+            conn.close()
+            if row:
+                target_id = row['uploader']
+
+    if not target_id:
+        await update.message.reply_text("❌ Reply to a post to get uploader ID.")
+        return
+
+    user_data = get_user_data(target_id)
+    lv = get_level(user_data.get('xp', 0)) if user_data else 0
+    
+    # Try to get real Telegram data
+    try:
+        chat = await context.bot.get_chat(int(target_id))
+        name = f"{chat.first_name} {chat.last_name or ''}".strip()
+        username = f"@{chat.username}" if chat.username else "No Username"
+    except:
+        name = user_data.get('username', 'Unknown') if user_data else 'Unknown'
+        username = f"@{user_data.get('alias')}" if user_data and user_data.get('alias') else "Unknown"
+
+    text = (
+        "👤 **Uploader Details**\n\n"
+        f"🆔 **User ID:** `{target_id}`\n"
+        f"📛 **Name:** {name}\n"
+        f"🔗 **Username:** {username}\n"
+        f"⭐ **XP:** {user_data.get('xp', 0) if user_data else 0} (Lv{lv:02d})\n"
+        f"📊 **Total Uploads:** {len(user_data.get('uploads', [])) if user_data else 0}\n"
+    )
+    await update.message.reply_text(text, parse_mode='Markdown')
 
 async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
@@ -951,6 +1068,8 @@ if __name__ == '__main__':
     application.add_handler(CommandHandler("uploadlimit", set_upload_limit_cmd))
     application.add_handler(CommandHandler("freefall", freefall_cmd))
     application.add_handler(CommandHandler("adminlb", admin_leaderboard))
+    application.add_handler(CommandHandler("stats", admin_stats))
+    application.add_handler(CommandHandler("id", get_uploader_id))
     application.add_handler(CommandHandler("admin", admin_panel))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(MessageHandler(filters.PHOTO | filters.VIDEO, photo_handler))
