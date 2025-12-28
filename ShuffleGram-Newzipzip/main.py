@@ -377,10 +377,13 @@ async def shuffle(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uploader_lv = get_level(uploader_xp)
     verified_mark = " ✅" if uploader_data and uploader_data.get('is_verified') else ""
     
+    # Use custom username if set (via /rename), otherwise "Anonymous"
+    display_name = uploader_data.get('username', 'Anonymous') if uploader_data else 'Anonymous'
+    
     global_caption = settings.get('global_caption', "")
     caption_line = f"\n{global_caption}\n" if global_caption else "\n"
     
-    caption = f"👤 Anonymous{verified_mark} (Lv{uploader_lv:02d}){caption_line}👍🏻 {post['likes']}  👎🏻 {post['dislikes']}"
+    caption = f"👤 {display_name}{verified_mark} (Lv{uploader_lv:02d}){caption_line}👍🏻 {post['likes']}  👎🏻 {post['dislikes']}"
     
     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("👍🏻 Like", callback_data=f"like|{pid}"), InlineKeyboardButton("👎🏻 Dislike", callback_data=f"dislike|{pid}")],
                                      [InlineKeyboardButton("💬 Comment", callback_data=f"comment|{pid}"), InlineKeyboardButton("📌 Save", callback_data=f"save|{pid}")],
@@ -797,14 +800,7 @@ async def ban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         target_id = context.args[0]
     elif update.message.reply_to_message:
         reply = update.message.reply_to_message
-        # Check if it's a post message from the bot
         if reply.photo or reply.video:
-            # We need to find the post ID from the caption or track it.
-            # Simplified: Since admins see the post, let's look for uploader via the reply context
-            # However, the bot sent the photo, so we can't get 'uploader' directly from the message object.
-            # We need to rely on the admin providing the ID or we'd need to parse the caption for a hidden ID.
-            # For now, let's assume the admin provides the ID as per existing logic, 
-            # OR we try to find the post in the DB by file_id.
             file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
             conn = get_db_connection()
             cursor = conn.cursor()
@@ -848,6 +844,23 @@ async def unban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"✅ User {target_id} unbanned.")
     else:
         await update.message.reply_text("❌ Could not identify user. Use: /unban <userid> or reply to their post.")
+
+async def rename_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    if len(context.args) < 2:
+        await update.message.reply_text("❌ Use: /rename <userid> <new_name>")
+        return
+    
+    target_id = context.args[0]
+    new_name = " ".join(context.args[1:])
+    
+    user_data = get_user_data(target_id)
+    if not user_data:
+        await update.message.reply_text("❌ User not found.")
+        return
+    
+    update_user_data(target_id, username=new_name)
+    await update.message.reply_text(f"✅ User `{target_id}` renamed to `{new_name}`. Their posts will now show this name!")
 
 async def admin_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
@@ -898,6 +911,7 @@ async def get_uploader_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     target_id = None
     if update.message.reply_to_message:
         reply = update.message.reply_to_message
+        # Case 1: Reply to a Photo/Video post
         if reply.photo or reply.video:
             file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
             conn = get_db_connection()
@@ -907,9 +921,32 @@ async def get_uploader_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
             conn.close()
             if row:
                 target_id = row['uploader']
+        
+        # Case 2: Reply to a Text notification (comment alerts)
+        elif reply.text:
+            # We check if there's a keyboard with a reply button to get the pid
+            # and from the notification context we know the commenter ID
+            # In text_handler, when sending alerts, we use the commenting_on pid
+            # For simplicity, we can look at the callback data if it exists
+            if reply.reply_markup and reply.reply_markup.inline_keyboard:
+                for row in reply.reply_markup.inline_keyboard:
+                    for button in row:
+                        if button.callback_data and "reply_comment_" in button.callback_data:
+                            # format is reply_comment_commentid|pid
+                            parts = button.callback_data.split("|")
+                            if len(parts) > 0:
+                                comment_id_part = parts[0].replace("reply_comment_", "")
+                                conn = get_db_connection()
+                                cursor = conn.cursor()
+                                cursor.execute("SELECT user_id FROM comments WHERE id = ?", (comment_id_part,))
+                                crow = cursor.fetchone()
+                                conn.close()
+                                if crow:
+                                    target_id = crow['user_id']
+                            break
 
     if not target_id:
-        await update.message.reply_text("❌ Reply to a post to get uploader ID.")
+        await update.message.reply_text("❌ Reply to a post or comment notification to get uploader/commenter ID.")
         return
 
     user_data = get_user_data(target_id)
@@ -1108,6 +1145,7 @@ if __name__ == '__main__':
     application.add_handler(CommandHandler("adminlb", admin_leaderboard))
     application.add_handler(CommandHandler("stats", admin_stats))
     application.add_handler(CommandHandler("id", get_uploader_id))
+    application.add_handler(CommandHandler("rename", rename_user))
     application.add_handler(CommandHandler("admin", admin_panel))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(MessageHandler(filters.PHOTO | filters.VIDEO, photo_handler))
