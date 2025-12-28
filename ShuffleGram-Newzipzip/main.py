@@ -934,4 +934,4 @@ if __name__ == '__main__':
     application.add_error_handler(error_handler)
     
     print("🔥 ShuffleGram Bot Started!")
-    application.run_polling()
+    application.run_polling(drop_pending_updates=False)
