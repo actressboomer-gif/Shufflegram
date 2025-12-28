@@ -429,6 +429,14 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     await query.answer()
 
+    if data.startswith("view_saved|"):
+        try:
+            offset = int(data.split("|")[1])
+            await view_saved(update, context, offset=offset)
+        except:
+            pass
+        return
+
     if data == "next_shuffle":
         await shuffle(update, context)
         return
@@ -937,27 +945,47 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ])
     await update.effective_message.reply_text("⚙️ **Admin Panel**", reply_markup=keyboard, parse_mode='Markdown')
 
-async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE, offset: int = 0):
     uid = str(update.effective_user.id)
     user_data = get_user_data(uid)
     if not user_data or not user_data.get('saved'):
-        await update.message.reply_text("📌 Your saved collection is empty.")
+        await update.effective_message.reply_text("📌 Your saved collection is empty.")
         return
     
     saved_posts = user_data.get('saved', [])
-    await update.message.reply_text(f"📌 Showing your saved posts ({len(saved_posts)} total):")
+    limit = 10
+    total = len(saved_posts)
+    current_batch = saved_posts[offset:offset+limit]
     
-    # Show all saved posts (up to a reasonable limit of 50 to avoid flooding)
-    for post_id in saved_posts[:50]:
+    if not current_batch:
+        await update.effective_message.reply_text("🏁 End of saved collection.")
+        return
+
+    # If it's a "Show More" request, use the callback query message to reply
+    msg_target = update.callback_query.message if update.callback_query else update.effective_message
+    
+    if offset == 0:
+        await msg_target.reply_text(f"📌 Your saved posts ({total} total):")
+    
+    for i, post_id in enumerate(current_batch):
         post = get_post(post_id)
-        if post:
-            try:
-                if post.get('file_id') and post['file_id'].startswith('AgAC'):
-                    await update.message.reply_photo(post['file_id'])
-                else:
-                    await update.message.reply_video(post['file_id'])
-            except:
-                pass
+        if not post:
+            continue
+            
+        is_last_in_batch = (i == len(current_batch) - 1)
+        has_more = (offset + limit < total)
+        
+        reply_markup = None
+        if is_last_in_batch and has_more:
+            reply_markup = InlineKeyboardMarkup([[InlineKeyboardButton("➡️ Show More", callback_data=f"view_saved|{offset+limit}")]])
+        
+        try:
+            if post.get('file_id') and post['file_id'].startswith('AgAC'):
+                await msg_target.reply_photo(post['file_id'], reply_markup=reply_markup)
+            else:
+                await msg_target.reply_video(post['file_id'], reply_markup=reply_markup)
+        except:
+            pass
 
 async def verify_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
