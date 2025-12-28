@@ -419,16 +419,18 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user_data: return
     
     if data == "toggle_comment_alerts":
-        if not is_admin(uid):
-            await query.answer("❌ Admin only!", show_alert=True)
-            return
         settings = load_settings()
-        settings['admin_comment_alerts'] = not settings.get('admin_comment_alerts', False)
-        save_settings(settings)
-        status = "ON" if settings['admin_comment_alerts'] else "OFF"
+        current_val = user_data.get('comment_notifications', 1)
+        new_val = 0 if current_val else 1
+        update_user_data(uid, comment_notifications=new_val)
+        status = "ON" if new_val else "OFF"
         await query.answer(f"Global Comment Notifications: {status} ✅")
-        # Update the message to show new status
-        await admin_panel(update, context)
+        
+        # Refresh the profile or admin panel view depending on where it was clicked
+        if "👤 Anonymous" in query.message.text:
+             await show_profile(update, context, query=query)
+        else:
+             await admin_panel(update, context)
         return
     
     await query.answer()
@@ -446,22 +448,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     if data == "toggle_notifs":
-        current = user_data.get('comment_notifications', 1)
-        new_val = 0 if current else 1
-        update_user_data(uid, comment_notifications=new_val)
-        await query.answer(f"🔔 Notifications {'Enabled' if new_val else 'Disabled'}")
-        xp = user_data.get('xp', 0)
-        lv = get_level(xp)
-        verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
-        notifs = "🔔 On" if new_val else "🔕 Off"
-        msg = (f"👤 Anonymous (Lv{lv:02d})\n\n"
-               f"⭐ XP: {xp}\n"
-               f"🏆 Level: {lv}\n"
-               f"🛡️ Status: {verified}\n"
-               f"💬 Notifications: {notifs}\n"
-               f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
-        kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
-        await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
+        # Redirecting old toggle to the new one
+        query.data = "toggle_comment_alerts"
+        await button_handler(update, context)
         return
 
     if data == "set_upload_limit":
@@ -637,6 +626,35 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.answer("User banned & posts removed")
             await query.message.delete()
 
+async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE, query=None):
+    uid = str(update.effective_user.id)
+    user_data = get_user_data(uid)
+    if not user_data: return
+    
+    xp = user_data.get('xp', 0)
+    lv = get_level(xp)
+    verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
+    
+    # Global Comments status (default ON)
+    global_notifs_val = user_data.get('comment_notifications', 1)
+    global_notifs = "🔔 ON" if global_notifs_val else "🔕 OFF"
+    
+    display_name = user_data.get('username', 'Anonymous')
+    
+    msg = (f"👤 {display_name} (Lv{lv:02d})\n\n"
+           f"⭐ XP: {xp}\n"
+           f"🏆 Level: {lv}\n"
+           f"🛡️ Status: {verified}\n"
+           f"💬 Global Comments: {global_notifs}\n"
+           f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
+    
+    kb = [[InlineKeyboardButton(f"Global Comments: {global_notifs}", callback_data="toggle_comment_alerts")]]
+    
+    if query:
+        await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
+    else:
+        await update.message.reply_text(msg, reply_markup=InlineKeyboardMarkup(kb))
+
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.text: return
     text = update.message.text
@@ -748,25 +766,26 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             reply_markup=keyboard
                         )
                     except: pass
-                
-                settings = load_settings()
-                if settings.get('admin_comment_alerts'):
-                    commenter = get_user_data(uid)
-                    comment_user_info = "Anonymous"
-                    if commenter:
-                        username = commenter.get('username', 'Anonymous')
-                        alias = commenter.get('alias')
-                        comment_user_info = f"{username} (@{alias})" if alias else username
-                    
-                    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
-                    try:
-                        await context.bot.send_photo(
-                            chat_id=int(ADMIN_ID),
-                            photo=post['file_id'],
-                            caption=f"💬 New comment by {comment_user_info}:\n\"{text}\"",
-                            reply_markup=keyboard
-                        )
-                    except: pass
+            
+            # Global Comment Notifications for ALL users who have it ON (default is ON)
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            # Find everyone with notifications ON who is NOT the commenter or the post owner (to avoid double notification)
+            cursor.execute("SELECT id FROM users WHERE comment_notifications = 1 AND id != ? AND id != ?", (uid, post['uploader']))
+            all_notif_users = cursor.fetchall()
+            conn.close()
+            
+            global_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
+            for user_row in all_notif_users:
+                target_id = user_row['id']
+                try:
+                    await context.bot.send_photo(
+                        chat_id=int(target_id),
+                        photo=post['file_id'],
+                        caption=f"💬 New global comment alert:\n\"{text}\"",
+                        reply_markup=global_keyboard
+                    )
+                except: pass
         return
 
     if text == "🔁 Shuffle":
@@ -774,20 +793,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif text == "📤 Upload":
         await update.message.reply_text("📸 Send me a photo to upload!")
     elif text == "👤 Profile":
-        if user_data:
-            xp = user_data.get('xp', 0)
-            lv = get_level(xp)
-            verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
-            notifs = "🔔 On" if user_data.get('comment_notifications', 1) else "🔕 Off"
-            msg = (f"👤 Anonymous (Lv{lv:02d})\n\n"
-                   f"⭐ XP: {xp}\n"
-                   f"🏆 Level: {lv}\n"
-                   f"🛡️ Status: {verified}\n"
-                   f"💬 Notifications: {notifs}\n"
-                   f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
-            
-            kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
-            await update.message.reply_text(msg, reply_markup=InlineKeyboardMarkup(kb))
+        await show_profile(update, context)
     elif text == "📌 Saved":
         await view_saved(update, context)
     elif text == "❓ Help":
