@@ -441,121 +441,27 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
         return
 
-    elif action == "toggle_global_comments":
-        current = user_data.get('global_comments', 1)
-        new_val = 0 if current else 1
-        update_user_data(uid, global_comments=new_val)
-        status = "🔔 ON" if new_val else "🔕 OFF"
-        await query.answer(f"Global Comments: {status}")
-        
-        # Refresh Profile message
-        xp = user_data.get('xp', 0)
-        lv = get_level(xp)
-        verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
-        notifs = "🔔 On" if user_data.get('comment_notifications', 1) else "🔕 Off"
-        g_status = "🔔 ON" if new_val else "🔕 OFF"
-        display_name = user_data.get('username', 'Anonymous')
-        msg = (f"👤 {display_name} (Lv{lv:02d})\n\n"
-               f"⭐ XP: {xp}\n"
-               f"🏆 Level: {lv}\n"
-               f"🛡️ Status: {verified}\n"
-               f"💬 Post Notifs: {notifs}\n"
-               f"🌍 Global Comments: {g_status}\n"
-               f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
-        kb = [[InlineKeyboardButton("🔔 Toggle Post Notifs", callback_data="toggle_notifs")],
-              [InlineKeyboardButton(f"🌍 Global Comments: {g_status}", callback_data="toggle_global_comments")]]
-        await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
-        return
-
     if data == "next_shuffle":
         await shuffle(update, context)
         return
     
-    if "|" in data:
-        parts = data.split("|")
-        action = parts[0]
-        pid = parts[1]
-        post = get_post(pid)
-        if not post: 
-            await query.answer("⚠️ Post not found or deleted.")
-            return
-
-        if action.startswith("reply_comment_"):
-            comment_id = action.replace("reply_comment_", "")
-            context.user_data['commenting_on'] = pid
-            context.user_data['reply_to_comment'] = comment_id
-            await query.message.reply_text("💬 Reply to comment below")
-            return
-
-        if action == "like":
-            if pid in user_data.get('liked', []):
-                await query.answer("⚠️ You already liked this!")
-                return
-            new_likes = post['likes'] + 1
-            update_post(pid, likes=new_likes)
-            update_user_data(uid, liked=user_data.get('liked', []) + [pid], xp=user_data.get('xp', 0) + 2, xp_today=user_data.get('xp_today', 0) + 2)
-            settings = load_settings()
-            global_caption = settings.get('global_caption', "")
-            caption_line = f"\n{global_caption}\n" if global_caption else "\n"
-            
-            uploader_id = post['uploader']
-            uploader_data = get_user_data(uploader_id)
-            uploader_xp = uploader_data.get('xp', 0) if uploader_data else 0
-            uploader_lv = get_level(uploader_xp)
-            verified_mark = " ✅" if uploader_data and uploader_data.get('is_verified') else ""
-            display_name = uploader_data.get('username', 'Anonymous') if uploader_data else 'Anonymous'
-            new_caption = f"👤 {display_name}{verified_mark} (Lv{uploader_lv:02d}){caption_line}👍🏻 {new_likes}  👎🏻 {post['dislikes']}"
-            await query.edit_message_caption(caption=new_caption, reply_markup=query.message.reply_markup)
-            await query.answer("👍🏻 Liked!")
-        elif action == "dislike":
-            if pid in user_data.get('disliked', []):
-                await query.answer("⚠️ You already disliked this!")
-                return
-            new_dislikes = post['dislikes'] + 1
-            update_post(pid, dislikes=new_dislikes)
-            update_user_data(uid, disliked=user_data.get('disliked', []) + [pid], xp=user_data.get('xp', 0) + 2, xp_today=user_data.get('xp_today', 0) + 2)
-            settings = load_settings()
-            global_caption = settings.get('global_caption', "")
-            caption_line = f"\n{global_caption}\n" if global_caption else "\n"
-            
-            uploader_id = post['uploader']
-            uploader_data = get_user_data(uploader_id)
-            uploader_xp = uploader_data.get('xp', 0) if uploader_data else 0
-            uploader_lv = get_level(uploader_xp)
-            verified_mark = " ✅" if uploader_data and uploader_data.get('is_verified') else ""
-            display_name = uploader_data.get('username', 'Anonymous') if uploader_data else 'Anonymous'
-            new_caption = f"👤 {display_name}{verified_mark} (Lv{uploader_lv:02d}){caption_line}👍🏻 {post['likes']}  👎🏻 {new_dislikes}"
-            await query.edit_message_caption(caption=new_caption, reply_markup=query.message.reply_markup)
-            await query.answer("👎🏻 Disliked!")
-        elif action == "save":
-            saved_list = user_data.get('saved', [])
-            if pid not in saved_list:
-                update_user_data(uid, saved=saved_list + [pid])
-                await query.answer("✅ Post saved to your collection!", show_alert=True)
-            else:
-                await query.answer("⚠️ You've already saved this post!", show_alert=True)
-        elif action == "comment":
-            context.user_data['commenting_on'] = pid
-            context.user_data['reply_to_comment'] = None
-            await query.message.reply_text("💬 Comment your message below")
-            await query.answer()
-        elif action == "report":
-            if is_admin(uid):
-                conn = get_db_connection()
-                conn.execute("DELETE FROM posts WHERE id = ?", (pid,))
-                conn.execute("DELETE FROM comments WHERE post_id = ?", (pid,))
-                conn.commit()
-                conn.close()
-                await query.answer("Post deleted ✅", show_alert=True)
-                await query.message.delete()
-            else:
-                reported_by = post.get('reported_by', [])
-                if uid not in reported_by:
-                    rep_by = reported_by + [uid]
-                    update_post(pid, reported_by=rep_by)
-                    await query.answer("reported ✅", show_alert=True)
-                else:
-                    await query.answer("⚠️ You've already reported this!")
+    if data == "toggle_notifs":
+        current = user_data.get('comment_notifications', 1)
+        new_val = 0 if current else 1
+        update_user_data(uid, comment_notifications=new_val)
+        await query.answer(f"🔔 Notifications {'Enabled' if new_val else 'Disabled'}")
+        xp = user_data.get('xp', 0)
+        lv = get_level(xp)
+        verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
+        notifs = "🔔 On" if new_val else "🔕 Off"
+        msg = (f"👤 Anonymous (Lv{lv:02d})\n\n"
+               f"⭐ XP: {xp}\n"
+               f"🏆 Level: {lv}\n"
+               f"🛡️ Status: {verified}\n"
+               f"💬 Notifications: {notifs}\n"
+               f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
+        kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
+        await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
         return
 
     if data == "set_upload_limit":
@@ -843,30 +749,6 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
                     except: pass
                 
-                # Global Comments Notification for all users
-                conn = get_db_connection()
-                cursor = conn.cursor()
-                cursor.execute("SELECT id FROM users")
-                all_uids = [r['id'] for r in cursor.fetchall()]
-                conn.close()
-                
-                for target_user_id in all_uids:
-                    # Don't notify the commenter or the post owner (already notified)
-                    if str(target_user_id) == str(uid) or str(target_user_id) == str(owner_id):
-                        continue
-                    
-                    target_user_data = get_user_data(target_user_id)
-                    if target_user_data and target_user_data.get('global_comments', 1):
-                        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
-                        try:
-                            await context.bot.send_photo(
-                                chat_id=int(target_user_id),
-                                photo=post['file_id'],
-                                caption=f"💬 New global comment:\n\"{text}\"",
-                                reply_markup=keyboard
-                            )
-                        except: pass
-                
                 settings = load_settings()
                 if settings.get('admin_comment_alerts'):
                     commenter = get_user_data(uid)
@@ -897,18 +779,14 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lv = get_level(xp)
             verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
             notifs = "🔔 On" if user_data.get('comment_notifications', 1) else "🔕 Off"
-            g_notifs = "🔔 ON" if user_data.get('global_comments', 1) else "🔕 OFF"
-            display_name = user_data.get('username', 'Anonymous')
-            msg = (f"👤 {display_name} (Lv{lv:02d})\n\n"
+            msg = (f"👤 Anonymous (Lv{lv:02d})\n\n"
                    f"⭐ XP: {xp}\n"
                    f"🏆 Level: {lv}\n"
                    f"🛡️ Status: {verified}\n"
-                   f"💬 Post Notifs: {notifs}\n"
-                   f"🌍 Global Comments: {g_notifs}\n"
+                   f"💬 Notifications: {notifs}\n"
                    f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
             
-            kb = [[InlineKeyboardButton("🔔 Toggle Post Notifs", callback_data="toggle_notifs")],
-                  [InlineKeyboardButton(f"🌍 Global Comments: {g_notifs}", callback_data="toggle_global_comments")]]
+            kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
             await update.message.reply_text(msg, reply_markup=InlineKeyboardMarkup(kb))
     elif text == "📌 Saved":
         await view_saved(update, context)
