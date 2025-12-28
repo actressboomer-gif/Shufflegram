@@ -286,12 +286,17 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text("👋 Welcome to ShuffleGram!", reply_markup=ReplyKeyboardMarkup(keyboard, resize_keyboard=True))
 
 async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.effective_user or not update.message or not update.message.photo: return
+    if not update.effective_user or not update.message: return
     uid = str(update.effective_user.id)
     settings = load_settings()
     initialize_user(uid)
     user_data = get_user_data(uid)
     if not user_data: return
+
+    # Restrict Video to Admin Only
+    if update.message.video and not is_admin(uid):
+        await update.message.reply_text("🚫 Only admins can upload videos. Regular users can upload photos!")
+        return
 
     if settings.get("freefall", False) and not is_admin(uid):
         await update.message.reply_text("🚫 Freefall mode is active. Only admins can upload.")
@@ -304,8 +309,16 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⚠️ Limit reached. Verified members have unlimited uploads!")
         return
 
+    file_id = None
+    if update.message.photo:
+        file_id = update.message.photo[-1].file_id
+    elif update.message.video:
+        file_id = update.message.video.file_id
+    
+    if not file_id: return
+
     post_id = f"{uid}_{int(now)}"
-    create_post(post_id, update.message.photo[-1].file_id, uid, now)
+    create_post(post_id, file_id, uid, now)
     update_user_data(uid, uploads=user_data.get('uploads', []) + [post_id], uploaded_at=uploaded_at + [now], xp=user_data.get('xp', 0) + 5, xp_today=user_data.get('xp_today', 0) + 5)
     await update.message.reply_text("✅ Uploaded!")
 
@@ -373,9 +386,21 @@ async def shuffle(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                      [InlineKeyboardButton("💬 Comment", callback_data=f"comment|{pid}"), InlineKeyboardButton("📌 Save", callback_data=f"save|{pid}")],
                                      [InlineKeyboardButton("🚫 Report", callback_data=f"report|{pid}"), InlineKeyboardButton("🔁 Next", callback_data="next_shuffle")]])
     if update.callback_query:
-        await update.callback_query.message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
+        if post.get('file_id') and post['file_id'].startswith('AgAC'): # Common prefix for photos
+             await update.callback_query.message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
+        else:
+             try:
+                 await update.callback_query.message.reply_video(post['file_id'], caption=caption, reply_markup=keyboard)
+             except:
+                 await update.callback_query.message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
     else:
-        await update.effective_message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
+        if post.get('file_id') and post['file_id'].startswith('AgAC'):
+            await update.effective_message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
+        else:
+            try:
+                await update.effective_message.reply_video(post['file_id'], caption=caption, reply_markup=keyboard)
+            except:
+                await update.effective_message.reply_photo(post['file_id'], caption=caption, reply_markup=keyboard)
     
     # Only track "seen" for new posts to avoid blocking old ones from reappearing
     if pid not in shuffled_list:
@@ -928,7 +953,7 @@ if __name__ == '__main__':
     application.add_handler(CommandHandler("adminlb", admin_leaderboard))
     application.add_handler(CommandHandler("admin", admin_panel))
     application.add_handler(CommandHandler("help", help_command))
-    application.add_handler(MessageHandler(filters.PHOTO, photo_handler))
+    application.add_handler(MessageHandler(filters.PHOTO | filters.VIDEO, photo_handler))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
     application.add_handler(CallbackQueryHandler(button_handler))
     application.add_error_handler(error_handler)
