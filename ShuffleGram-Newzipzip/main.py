@@ -577,9 +577,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             saved_list = user_data.get('saved', [])
             if pid not in saved_list:
                 update_user_data(uid, saved=saved_list + [pid])
-                await query.answer("saved ✅", show_alert=True)
+                await query.answer("✅ Post saved to your collection!", show_alert=True)
             else:
-                await query.answer("⚠️ Already saved!", show_alert=True)
+                await query.answer("⚠️ You've already saved this post!", show_alert=True)
         elif action == "comment":
             context.user_data['commenting_on'] = pid
             context.user_data['reply_to_comment'] = None
@@ -941,13 +941,23 @@ async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = str(update.effective_user.id)
     user_data = get_user_data(uid)
     if not user_data or not user_data.get('saved'):
-        await update.message.reply_text("📌 No saved posts yet.")
+        await update.message.reply_text("📌 Your saved collection is empty.")
         return
     
-    for post_id in user_data.get('saved', [])[:5]:
+    saved_posts = user_data.get('saved', [])
+    await update.message.reply_text(f"📌 Showing your saved posts ({len(saved_posts)} total):")
+    
+    # Show all saved posts (up to a reasonable limit of 50 to avoid flooding)
+    for post_id in saved_posts[:50]:
         post = get_post(post_id)
         if post:
-            await update.message.reply_photo(post['file_id'])
+            try:
+                if post.get('file_id') and post['file_id'].startswith('AgAC'):
+                    await update.message.reply_photo(post['file_id'])
+                else:
+                    await update.message.reply_video(post['file_id'])
+            except:
+                pass
 
 async def verify_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
