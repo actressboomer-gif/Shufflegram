@@ -847,17 +847,52 @@ async def unban_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def rename_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
-    if len(context.args) < 2:
-        await update.message.reply_text("❌ Use: /rename <userid> <new_name>")
-        return
     
-    target_id = context.args[0]
-    new_name = " ".join(context.args[1:])
+    target_id = None
+    new_name = None
+    
+    if len(context.args) >= 2:
+        target_id = context.args[0]
+        new_name = " ".join(context.args[1:])
+    elif update.message.reply_to_message:
+        # If admin replies to a post or notification with /rename <new_name>
+        reply = update.message.reply_to_message
+        if context.args:
+            new_name = " ".join(context.args)
+            
+            # Identify target_id from reply
+            if reply.photo or reply.video:
+                file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
+                conn = get_db_connection()
+                cursor = conn.cursor()
+                cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (file_id,))
+                row = cursor.fetchone()
+                conn.close()
+                if row:
+                    target_id = row['uploader']
+            elif reply.reply_markup and reply.reply_markup.inline_keyboard:
+                for row in reply.reply_markup.inline_keyboard:
+                    for button in row:
+                        if button.callback_data and "reply_comment_" in button.callback_data:
+                            parts = button.callback_data.split("|")
+                            comment_id_part = parts[0].replace("reply_comment_", "")
+                            conn = get_db_connection()
+                            cursor = conn.cursor()
+                            cursor.execute("SELECT user_id FROM comments WHERE id = ?", (comment_id_part,))
+                            crow = cursor.fetchone()
+                            conn.close()
+                            if crow:
+                                target_id = crow['user_id']
+                            break
+    
+    if not target_id or not new_name:
+        await update.message.reply_text("❌ Use: /rename <userid> <name> OR reply to a post/notification with /rename <name>")
+        return
     
     user_data = get_user_data(target_id)
     if not user_data:
-        await update.message.reply_text("❌ User not found.")
-        return
+        # If user not in DB, initialize them
+        initialize_user(target_id)
     
     update_user_data(target_id, username=new_name)
     await update.message.reply_text(f"✅ User `{target_id}` renamed to `{new_name}`. Their posts will now show this name!")
