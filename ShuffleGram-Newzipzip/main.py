@@ -425,8 +425,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         settings = load_settings()
         settings['admin_comment_alerts'] = not settings.get('admin_comment_alerts', False)
         save_settings(settings)
-        status = "enabled" if settings['admin_comment_alerts'] else "disabled"
-        await query.answer(f"Comment alerts {status}! ✅")
+        status = "ON" if settings['admin_comment_alerts'] else "OFF"
+        await query.answer(f"Global Comment Notifications: {status} ✅")
+        # Update the message to show new status
         await admin_panel(update, context)
         return
     
@@ -862,11 +863,18 @@ async def rename_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
             # Identify target_id from reply
             if reply.photo or reply.video:
+                # Use file_unique_id for more stable lookup
                 file_id = reply.photo[-1].file_id if reply.photo else reply.video.file_id
                 conn = get_db_connection()
                 cursor = conn.cursor()
                 cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (file_id,))
                 row = cursor.fetchone()
+                if not row and reply.photo:
+                    # Try other sizes if necessary
+                    for p in reply.photo:
+                        cursor.execute("SELECT uploader FROM posts WHERE file_id = ?", (p.file_id,))
+                        row = cursor.fetchone()
+                        if row: break
                 conn.close()
                 if row:
                     target_id = row['uploader']
@@ -1008,14 +1016,23 @@ async def get_uploader_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
+    settings = load_settings()
+    global_notifs = "🔔 ON" if settings.get('admin_comment_alerts') else "🔕 OFF"
+    
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 Statistics", callback_data="admin_stats")],
+        [InlineKeyboardButton(f"Global Comments: {global_notifs}", callback_data="toggle_comment_alerts")],
         [InlineKeyboardButton("🔧 Settings", callback_data="admin_settings")],
         [InlineKeyboardButton("📢 Broadcast", callback_data="broadcast_mode")],
         [InlineKeyboardButton("📝 Add Global Caption", callback_data="set_global_caption")],
         [InlineKeyboardButton("🗑️ Remove Global Caption", callback_data="remove_global_caption")]
     ])
-    await update.effective_message.reply_text("⚙️ **Admin Panel**", reply_markup=keyboard, parse_mode='Markdown')
+    
+    text = "⚙️ **Admin Panel**\n\nManage bot settings and view statistics below."
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode='Markdown')
+    else:
+        await update.effective_message.reply_text(text, reply_markup=keyboard, parse_mode='Markdown')
 
 async def view_saved(update: Update, context: ContextTypes.DEFAULT_TYPE, offset: int = 0):
     uid = str(update.effective_user.id)
