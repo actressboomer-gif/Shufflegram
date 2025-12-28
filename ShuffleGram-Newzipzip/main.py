@@ -419,18 +419,15 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user_data: return
     
     if data == "toggle_comment_alerts":
+        if not is_admin(uid):
+            await query.answer("❌ Admin only!", show_alert=True)
+            return
         settings = load_settings()
-        current_val = user_data.get('comment_notifications', 1)
-        new_val = 0 if current_val else 1
-        update_user_data(uid, comment_notifications=new_val)
-        status = "ON" if new_val else "OFF"
+        settings['admin_comment_alerts'] = not settings.get('admin_comment_alerts', False)
+        save_settings(settings)
+        status = "ON" if settings['admin_comment_alerts'] else "OFF"
         await query.answer(f"Global Comment Notifications: {status} ✅")
-        
-        # Refresh the profile or admin panel view depending on where it was clicked
-        if "👤 Anonymous" in query.message.text:
-             await show_profile(update, context, query=query)
-        else:
-             await admin_panel(update, context)
+        await admin_panel(update, context)
         return
     
     await query.answer()
@@ -448,9 +445,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     if data == "toggle_notifs":
-        # Redirecting old toggle to the new one
-        query.data = "toggle_comment_alerts"
-        await button_handler(update, context)
+        current = user_data.get('comment_notifications', 1)
+        new_val = 0 if current else 1
+        update_user_data(uid, comment_notifications=new_val)
+        await query.answer(f"🔔 Notifications {'Enabled' if new_val else 'Disabled'}")
+        await show_profile(update, context, query=query)
         return
 
     if data == "set_upload_limit":
@@ -635,20 +634,15 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE, query
     lv = get_level(xp)
     verified = "✅ Verified" if user_data.get('is_verified') else "❌ Unverified"
     
-    # Global Comments status (default ON)
-    global_notifs_val = user_data.get('comment_notifications', 1)
-    global_notifs = "🔔 ON" if global_notifs_val else "🔕 OFF"
-    
     display_name = user_data.get('username', 'Anonymous')
     
     msg = (f"👤 {display_name} (Lv{lv:02d})\n\n"
            f"⭐ XP: {xp}\n"
            f"🏆 Level: {lv}\n"
            f"🛡️ Status: {verified}\n"
-           f"💬 Global Comments: {global_notifs}\n"
            f"📊 Stats: {len(user_data.get('uploads', []))} Uploads")
     
-    kb = [[InlineKeyboardButton(f"Global Comments: {global_notifs}", callback_data="toggle_comment_alerts")]]
+    kb = [[InlineKeyboardButton("🔔 Toggle Notifications", callback_data="toggle_notifs")]]
     
     if query:
         await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup(kb))
@@ -767,25 +761,19 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
                     except: pass
             
-            # Global Comment Notifications for ALL users who have it ON (default is ON)
-            conn = get_db_connection()
-            cursor = conn.cursor()
-            # Find everyone with notifications ON who is NOT the commenter or the post owner (to avoid double notification)
-            cursor.execute("SELECT id FROM users WHERE comment_notifications = 1 AND id != ? AND id != ?", (uid, post['uploader']))
-            all_notif_users = cursor.fetchall()
-            conn.close()
-            
-            global_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
-            for user_row in all_notif_users:
-                target_id = user_row['id']
-                try:
-                    await context.bot.send_photo(
-                        chat_id=int(target_id),
-                        photo=post['file_id'],
-                        caption=f"💬 New global comment alert:\n\"{text}\"",
-                        reply_markup=global_keyboard
-                    )
-                except: pass
+            # Global Comment Notifications for ADMIN only (to prevent lag)
+            settings = load_settings()
+            if settings.get('admin_comment_alerts'):
+                if uid != ADMIN_ID and post['uploader'] != ADMIN_ID: # Avoid double notif if admin is commenter/owner
+                    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Reply", callback_data=f"reply_comment_{comment_id}|{pid}")]])
+                    try:
+                        await context.bot.send_photo(
+                            chat_id=int(ADMIN_ID),
+                            photo=post['file_id'],
+                            caption=f"💬 Global Comment Alert:\n\"{text}\"",
+                            reply_markup=keyboard
+                        )
+                    except: pass
         return
 
     if text == "🔁 Shuffle":
